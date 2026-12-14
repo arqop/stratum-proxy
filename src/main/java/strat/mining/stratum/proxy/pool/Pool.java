@@ -98,6 +98,7 @@ public class Pool {
     private Date activeSince;
 
     private String workerSeparator;
+    private String passwordAddressParameter;
 
     // Contains all available tails in Hexa format.
     private Deque<String> tails;
@@ -626,8 +627,7 @@ public class Pool {
         poolRequest.setNtime(workerRequest.getNtime());
 
         if (isAppendWorkerNames) {
-            poolRequest.setWorkerName((username == null ? "" : username) + (workerSeparator == null ? "" : workerSeparator)
-                    + workerRequest.getWorkerName());
+            poolRequest.setWorkerName(getUpstreamWorkerName(workerRequest.getWorkerName(), workerRequest.getAuthorizationPassword()));
         } else {
             poolRequest.setWorkerName(username);
         }
@@ -973,8 +973,7 @@ public class Pool {
         // means that each worker has to be authorized. If false, the
         // authorization has already been done with the configured username.
         if (isAppendWorkerNames) {
-            String finalUserName = (username == null ? "" : username) + (workerSeparator == null ? "" : workerSeparator)
-                    + workerRequest.getUsername();
+            String finalUserName = getUpstreamWorkerName(workerRequest.getUsername(), workerRequest.getPassword());
 
             // If the worker is already authorized, do nothing
             if (authorizedWorkers.contains(finalUserName)) {
@@ -1091,6 +1090,44 @@ public class Pool {
 
     public void setWorkerSeparator(String workerSeparator) {
         this.workerSeparator = workerSeparator;
+    }
+
+    public void setPasswordAddressParameter(String passwordAddressParameter) {
+        this.passwordAddressParameter = passwordAddressParameter == null ? null : passwordAddressParameter.trim();
+    }
+
+    private String getUpstreamWorkerName(String workerName, String workerPassword) {
+        String baseUser = username == null ? "" : username;
+        String workerSuffix = workerName == null ? "" : workerName;
+
+        if (passwordAddressParameter != null && !passwordAddressParameter.isEmpty()) {
+            int separatorIndex = workerSuffix.indexOf('.');
+            String minerWorker = separatorIndex >= 0 ? workerSuffix.substring(separatorIndex + 1) : "";
+            String mappedAddress = getPasswordValue(workerPassword, passwordAddressParameter);
+            if (mappedAddress != null && !mappedAddress.isEmpty()) {
+                baseUser = mappedAddress;
+                workerSuffix = minerWorker.isEmpty() ? "pool" : minerWorker;
+            } else {
+                workerSuffix = "pool";
+            }
+        }
+
+        return baseUser + (workerSeparator == null ? "" : workerSeparator) + workerSuffix;
+    }
+
+    private static String getPasswordValue(String password, String key) {
+        if (password == null || key == null || key.isEmpty()) {
+            return null;
+        }
+        for (String part : password.split("[;,]")) {
+            int separator = part.indexOf('=');
+            if (separator <= 0 || !part.substring(0, separator).trim().equalsIgnoreCase(key)) {
+                continue;
+            }
+            String value = part.substring(separator + 1).trim();
+            return value.isEmpty() ? null : value;
+        }
+        return null;
     }
 
     public void setIsActive(boolean isActive) {

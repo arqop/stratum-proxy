@@ -55,6 +55,7 @@ public class Configuration {
 
     private String poolSwitchingStrategy;
     private Integer weightedRoundRobinRoundDuration;
+    private Integer weightedRoundRobinRoundDurationSeconds;
 
     private Boolean disableGetwork;
     private Boolean disableStratum;
@@ -279,6 +280,14 @@ public class Configuration {
 
     public void setWeightedRoundRobinRoundDuration(Integer weightedRoundRobinRoundDuration) {
         this.weightedRoundRobinRoundDuration = weightedRoundRobinRoundDuration;
+    }
+
+    public Integer getWeightedRoundRobinRoundDurationSeconds() {
+        return weightedRoundRobinRoundDurationSeconds;
+    }
+
+    public void setWeightedRoundRobinRoundDurationSeconds(Integer weightedRoundRobinRoundDurationSeconds) {
+        this.weightedRoundRobinRoundDurationSeconds = weightedRoundRobinRoundDurationSeconds;
     }
 
     public Boolean isDisableGetwork() {

@@ -39,6 +39,8 @@ public class MiningSubmitRequest extends JsonRpcRequest {
 	private String ntime;
 	@JsonIgnore
 	private String nonce;
+	@JsonIgnore
+	private String authorizationPassword;
 
 	public MiningSubmitRequest() {
 		super(METHOD_NAME);
@@ -86,6 +88,14 @@ public class MiningSubmitRequest extends JsonRpcRequest {
 
 	public void setNonce(String nonce) {
 		this.nonce = nonce;
+	}
+
+	public String getAuthorizationPassword() {
+		return authorizationPassword;
+	}
+
+	public void setAuthorizationPassword(String authorizationPassword) {
+		this.authorizationPassword = authorizationPassword;
 	}
 
 	@Override

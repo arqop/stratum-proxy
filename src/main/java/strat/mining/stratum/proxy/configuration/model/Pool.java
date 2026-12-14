@@ -30,6 +30,7 @@ public class Pool {
 	private Boolean enableExtranonceSubscribe;
 	private Boolean appendWorkerNames;
 	private String workerNameSeparator;
+	private String passwordAddressParameter;
 	private Boolean useWorkerPassword;
 	private Integer weight;
 
@@ -89,6 +90,14 @@ public class Pool {
 
 	public void setWorkerNameSeparator(String workerNameSeparator) {
 		this.workerNameSeparator = workerNameSeparator;
+	}
+
+	public String getPasswordAddressParameter() {
+		return passwordAddressParameter;
+	}
+
+	public void setPasswordAddressParameter(String passwordAddressParameter) {
+		this.passwordAddressParameter = passwordAddressParameter;
 	}
 
 	public Boolean getUseWorkerPassword() {

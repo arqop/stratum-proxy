@@ -20,6 +20,7 @@ package strat.mining.stratum.proxy.json;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import strat.mining.stratum.proxy.constant.Constants;
 
@@ -85,18 +86,33 @@ public class JsonRpcResponse {
 		error = errorObject;
 	}
 
-	@SuppressWarnings("unchecked")
 	@JsonIgnore
 	public JsonRpcError getJsonError() {
 		JsonRpcError errorObject = new JsonRpcError();
 		if (error != null) {
-			if (!isJsonRpc2()) {
-				List<Object> errorList = (List<Object>) error;
-				errorObject.setCode(errorList.size() > 0 && errorList.get(0) != null ? (Integer) errorList.get(0) : null);
-				errorObject.setMessage(errorList.size() > 1 && errorList.get(1) != null ? (String) errorList.get(1) : null);
-				errorObject.setTraceback(errorList.size() > 2 && errorList.get(2) != null ? errorList.get(2) : null);
-			} else {
+			if (error instanceof JsonRpcError) {
 				return (JsonRpcError) error;
+			}
+			if (error instanceof List<?>) {
+				List<?> errorList = (List<?>) error;
+				Object code = errorList.size() > 0 ? errorList.get(0) : null;
+				if (code instanceof Number) {
+					errorObject.setCode(((Number) code).intValue());
+				}
+				errorObject.setMessage(errorList.size() > 1 && errorList.get(1) != null ? errorList.get(1).toString() : null);
+				errorObject.setTraceback(errorList.size() > 2 ? errorList.get(2) : null);
+			} else if (error instanceof Map<?, ?>) {
+				Map<?, ?> errorMap = (Map<?, ?>) error;
+				Object code = errorMap.get("code");
+				if (code instanceof Number) {
+					errorObject.setCode(((Number) code).intValue());
+				}
+				Object message = errorMap.get("message");
+				errorObject.setMessage(message != null ? message.toString() : null);
+				Object detail = errorMap.containsKey("data") ? errorMap.get("data") : errorMap.get("traceback");
+				errorObject.setTraceback(detail);
+			} else {
+				errorObject.setMessage(error.toString());
 			}
 		}
 		return errorObject;

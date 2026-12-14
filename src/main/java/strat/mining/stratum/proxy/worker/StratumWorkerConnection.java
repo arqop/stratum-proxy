@@ -234,6 +234,7 @@ public class StratumWorkerConnection extends StratumConnection implements Worker
         JsonRpcError error = null;
 
         if (authorizedWorkers.get(request.getWorkerName()) != null) {
+            request.setAuthorizationPassword(authorizedWorkers.get(request.getWorkerName()));
             // Modify the request to add the tail of extranonce1 to the
             // submitted extranonce2
             request.setExtranonce2(extranonce1Tail + request.getExtranonce2());
@@ -281,7 +282,7 @@ public class StratumWorkerConnection extends StratumConnection implements Worker
     @Override
     protected void onGetTransactionsRequest(MiningGetTransactionsRequest request) {
         JsonRpcResponse response = new JsonRpcResponse();
-        request.setId(request.getId());
+        response.setId(request.getId());
         response.setResult(Lists.newArrayList());
         JsonRpcError errorObject = new JsonRpcError();
         errorObject.setCode(20);

@@ -217,7 +217,9 @@ public class ConfigurationManager {
 		validateGetworkShares = configuration.getValidateGetworkShares() != null ? configuration.getValidateGetworkShares() : validateGetworkShares;
 
 		poolSwitchingStrategy = configuration.getPoolSwitchingStrategy() != null ? configuration.getPoolSwitchingStrategy() : poolSwitchingStrategy;
-		weightedRoundRobinRoundDuration = configuration.getWeightedRoundRobinRoundDuration() != null ? configuration.getWeightedRoundRobinRoundDuration() * 60000 : weightedRoundRobinRoundDuration;
+		Integer roundDurationSeconds = configuration.getWeightedRoundRobinRoundDurationSeconds();
+		weightedRoundRobinRoundDuration = roundDurationSeconds != null ? roundDurationSeconds * 1000
+				: (configuration.getWeightedRoundRobinRoundDuration() != null ? configuration.getWeightedRoundRobinRoundDuration() * 60000 : weightedRoundRobinRoundDuration);
 
 		disableGetwork = configuration.isDisableGetwork() != null ? configuration.isDisableGetwork() : disableGetwork;
 		disableStratum = configuration.isDisableStratum() != null ? configuration.isDisableStratum() : disableStratum;
@@ -336,6 +338,7 @@ public class ConfigurationManager {
 				pool.setAppendWorkerNames(isAppendWorkerNames);
 				pool.setWorkerSeparator(workerNameSeparator);
 				pool.setUseWorkerPassword(useWorkerPassword);
+				pool.setPasswordAddressParameter(confPool.getPasswordAddressParameter());
 				pool.setWeight(poolWeight);
 				try {
 					pool.setEnabled(isEnabled);
