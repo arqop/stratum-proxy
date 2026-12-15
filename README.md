@@ -125,6 +125,12 @@ A WebClient is available at the address: http://127.0.0.1:8888 (The port can be 
 
 An API is available. Methods parameters or result are in JSON. By default, the methods can be accessed at the URL http://hostIp:8888/proxy/. 
 
+### ARQOP per-worker route schedule telemetry
+
+GET /proxy/schedule/list returns each connected worker's configured route weights and measured time on each route over that worker's rolling schedule cycle. The payload uses anonymized worker IDs and contains no payout addresses. observedSeconds grows to cycleSeconds after a worker connects; the rolling history resets when the worker or proxy restarts. Route-time percentages describe scheduling time, not accepted hashrate.
+
+
+
 The Content-Type of HTTP requests has to be application/json, else a 415 Unsupported Media Type error may be returned.
 
 Here after is the API methods description:

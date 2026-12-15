@@ -20,11 +20,13 @@ package strat.mining.stratum.proxy.manager.strategy;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,6 +39,7 @@ import strat.mining.stratum.proxy.exception.TooManyWorkersException;
 import strat.mining.stratum.proxy.json.MiningAuthorizeRequest;
 import strat.mining.stratum.proxy.manager.ProxyManager;
 import strat.mining.stratum.proxy.pool.Pool;
+import strat.mining.stratum.proxy.rest.dto.ScheduleTelemetryDTO;
 import strat.mining.stratum.proxy.utils.Timer;
 import strat.mining.stratum.proxy.worker.WorkerConnection;
 
@@ -49,6 +52,7 @@ public class PerWorkerWeightedRoundRobinStrategyManager implements PoolSwitching
             new ConcurrentHashMap<WorkerConnection, Map<String, Integer>>();
     private final Map<WorkerConnection, WorkerSchedule> schedules =
             new ConcurrentHashMap<WorkerConnection, WorkerSchedule>();
+    private final AtomicLong workerSequence = new AtomicLong();
 
     public PerWorkerWeightedRoundRobinStrategyManager(ProxyManager proxyManager) {
         this.proxyManager = proxyManager;
@@ -100,7 +104,7 @@ public class PerWorkerWeightedRoundRobinStrategyManager implements PoolSwitching
                 connection.close();
                 return;
             }
-            WorkerSchedule schedule = new WorkerSchedule(connection, weights, slots);
+            WorkerSchedule schedule = new WorkerSchedule(connection, weights, slots, workerSequence.incrementAndGet());
             WorkerSchedule previous = schedules.put(connection, schedule);
             if (previous != null) {
                 previous.cancel();
@@ -187,6 +191,82 @@ public class PerWorkerWeightedRoundRobinStrategyManager implements PoolSwitching
         // This strategy has no runtime API parameters.
     }
 
+    public ScheduleTelemetryDTO getTelemetry() {
+        long now = System.currentTimeMillis();
+        int slotSeconds = Math.max(1, ConfigurationManager.getInstance().getPerWorkerSlotDurationSeconds());
+        ScheduleTelemetryDTO result = new ScheduleTelemetryDTO();
+        result.setCapturedAt(Long.valueOf(now));
+        result.setSlotDurationSeconds(Integer.valueOf(slotSeconds));
+
+        List<WorkerSchedule> currentSchedules = new ArrayList<WorkerSchedule>(schedules.values());
+        Collections.sort(currentSchedules, new Comparator<WorkerSchedule>() {
+            public int compare(WorkerSchedule left, WorkerSchedule right) {
+                return left.workerId.compareTo(right.workerId);
+            }
+        });
+
+        for (WorkerSchedule schedule : currentSchedules) {
+            synchronized (schedule) {
+                int totalWeight = 0;
+                for (Integer weight : schedule.weights.values()) {
+                    totalWeight += weight.intValue();
+                }
+                long cycleSeconds = (long) totalWeight * (long) slotSeconds;
+                long cycleMillis = cycleSeconds * 1000L;
+                long windowStart = now - cycleMillis;
+                while (!schedule.intervals.isEmpty() && schedule.intervals.get(0).endMillis <= windowStart) {
+                    schedule.intervals.remove(0);
+                }
+
+                Map<String, Long> routeMillis = new HashMap<String, Long>();
+                for (RouteInterval interval : schedule.intervals) {
+                    addOverlap(routeMillis, interval.routeKey, interval.startMillis, interval.endMillis, windowStart, now);
+                }
+                addOverlap(routeMillis, schedule.currentRouteKey, schedule.routeStartMillis, now, windowStart, now);
+
+                long effectiveStart = Math.max(windowStart, schedule.startedAtMillis);
+                long observedMillis = Math.max(0L, now - effectiveStart);
+                ScheduleTelemetryDTO.Worker worker = new ScheduleTelemetryDTO.Worker();
+                worker.setWorkerId(schedule.workerId);
+                Pool currentPool = schedule.connection.getPool();
+                worker.setCurrentRoute(currentPool != null ? currentPool.getName() : "Disconnected");
+                worker.setCycleSeconds(Long.valueOf(cycleSeconds));
+                worker.setObservedSeconds(Long.valueOf(observedMillis / 1000L));
+
+                for (Map.Entry<String, Integer> entry : schedule.weights.entrySet()) {
+                    String key = entry.getKey();
+                    int weight = entry.getValue().intValue();
+                    Pool pool = getPoolByScheduleKey(key);
+                    long actualMillis = routeMillis.containsKey(key) ? routeMillis.get(key).longValue() : 0L;
+                    ScheduleTelemetryDTO.Route route = new ScheduleTelemetryDTO.Route();
+                    route.setKey(key);
+                    route.setName(pool != null ? pool.getName() : key);
+                    route.setWeight(Integer.valueOf(weight));
+                    route.setExpectedPercent(Double.valueOf(totalWeight > 0 ? (weight * 100.0) / totalWeight : 0.0));
+                    route.setObservedSeconds(Long.valueOf(actualMillis / 1000L));
+                    route.setObservedPercent(Double.valueOf(observedMillis > 0L ? (actualMillis * 100.0) / observedMillis : 0.0));
+                    route.setAvailable(Boolean.valueOf(pool != null && pool.isReady()));
+                    worker.getRoutes().add(route);
+                }
+                result.getWorkers().add(worker);
+            }
+        }
+        return result;
+    }
+
+    private void addOverlap(Map<String, Long> routeMillis, String routeKey, long intervalStart, long intervalEnd,
+            long windowStart, long windowEnd) {
+        if (routeKey == null) {
+            return;
+        }
+        long start = Math.max(intervalStart, windowStart);
+        long end = Math.min(intervalEnd, windowEnd);
+        if (end > start) {
+            Long previous = routeMillis.get(routeKey);
+            routeMillis.put(routeKey, Long.valueOf((previous == null ? 0L : previous.longValue()) + end - start));
+        }
+    }
+
     private List<String> getConfiguredKeys() {
         List<String> keys = new ArrayList<String>();
         for (Pool pool : proxyManager.getPools()) {
@@ -229,16 +309,21 @@ public class PerWorkerWeightedRoundRobinStrategyManager implements PoolSwitching
     }
 
     private void switchConnection(WorkerSchedule schedule, Pool pool) {
-        try {
-            proxyManager.switchPoolForConnection(schedule.connection, pool);
-            updateActivePools();
-        } catch (TooManyWorkersException e) {
-            LOGGER.warn("Could not switch worker {} to pool {}: pool is full.", schedule.connection.getConnectionName(), pool.getName());
-        } catch (ChangeExtranonceNotSupportedException e) {
-            LOGGER.error("Could not preserve worker extranonce while switching {} to {}. Closing connection.",
-                    schedule.connection.getConnectionName(), pool.getName(), e);
-            schedule.connection.close();
-            onWorkerDisconnection(schedule.connection);
+        synchronized (schedule) {
+            try {
+                proxyManager.switchPoolForConnection(schedule.connection, pool);
+                if (schedule.connection.getPool() == pool) {
+                    recordRouteChange(schedule, pool);
+                }
+                updateActivePools();
+            } catch (TooManyWorkersException e) {
+                LOGGER.warn("Could not switch worker {} to pool {}: pool is full.", schedule.connection.getConnectionName(), pool.getName());
+            } catch (ChangeExtranonceNotSupportedException e) {
+                LOGGER.error("Could not preserve worker extranonce while switching {} to {}. Closing connection.",
+                        schedule.connection.getConnectionName(), pool.getName(), e);
+                schedule.connection.close();
+                onWorkerDisconnection(schedule.connection);
+            }
         }
     }
 
@@ -316,6 +401,19 @@ public class PerWorkerWeightedRoundRobinStrategyManager implements PoolSwitching
         }
     }
 
+    private void recordRouteChange(WorkerSchedule schedule, Pool pool) {
+        String nextRouteKey = pool != null ? pool.getScheduleKey() : null;
+        long now = System.currentTimeMillis();
+        if (nextRouteKey == null || nextRouteKey.equals(schedule.currentRouteKey)) {
+            return;
+        }
+        if (schedule.currentRouteKey != null && now > schedule.routeStartMillis) {
+            schedule.intervals.add(new RouteInterval(schedule.currentRouteKey, schedule.routeStartMillis, now));
+        }
+        schedule.currentRouteKey = nextRouteKey;
+        schedule.routeStartMillis = now;
+    }
+
     private void updateActivePools() {
         for (Pool pool : proxyManager.getPools()) {
             pool.setIsActive(proxyManager.getNumberOfWorkerConnectionsOnPool(pool.getName()) > 0);
@@ -335,18 +433,40 @@ public class PerWorkerWeightedRoundRobinStrategyManager implements PoolSwitching
         return result.toString();
     }
 
+    private static final class RouteInterval {
+        private final String routeKey;
+        private final long startMillis;
+        private final long endMillis;
+
+        private RouteInterval(String routeKey, long startMillis, long endMillis) {
+            this.routeKey = routeKey;
+            this.startMillis = startMillis;
+            this.endMillis = endMillis;
+        }
+    }
+
     private static final class WorkerSchedule {
         private final WorkerConnection connection;
         private final Map<String, Integer> weights;
+        private final String workerId;
+        private final long startedAtMillis;
+        private final List<RouteInterval> intervals = new ArrayList<RouteInterval>();
         private volatile List<Pool> slots;
         private volatile int index;
         private volatile Timer.Task task;
+        private String currentRouteKey;
+        private long routeStartMillis;
 
-        private WorkerSchedule(WorkerConnection connection, Map<String, Integer> weights, List<Pool> slots) {
+        private WorkerSchedule(WorkerConnection connection, Map<String, Integer> weights, List<Pool> slots, long sequence) {
             this.connection = connection;
             this.weights = weights;
             this.slots = slots;
             this.index = 0;
+            this.workerId = "worker-" + sequence;
+            this.startedAtMillis = System.currentTimeMillis();
+            this.routeStartMillis = this.startedAtMillis;
+            Pool currentPool = connection.getPool();
+            this.currentRouteKey = currentPool != null ? currentPool.getScheduleKey() : null;
         }
 
         private void cancel() {

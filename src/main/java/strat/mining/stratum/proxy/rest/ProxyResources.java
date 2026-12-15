@@ -74,6 +74,7 @@ import strat.mining.stratum.proxy.rest.dto.ProxyVersionDTO;
 import strat.mining.stratum.proxy.rest.dto.RemovePoolDTO;
 import strat.mining.stratum.proxy.rest.dto.StatusDTO;
 import strat.mining.stratum.proxy.rest.dto.SummaryDTO;
+import strat.mining.stratum.proxy.rest.dto.ScheduleTelemetryDTO;
 import strat.mining.stratum.proxy.rest.dto.TimestampDTO;
 import strat.mining.stratum.proxy.rest.dto.UpdatePoolDTO;
 import strat.mining.stratum.proxy.rest.dto.UserDetailsDTO;
@@ -763,6 +764,14 @@ public class ProxyResources {
 	 * @param logLevel
 	 * @return
 	 */
+	@GET
+	@Path("schedule/list")
+	@ApiOperation(value = "Return configured and observed per-worker route time for the active schedule cycle.", response = ScheduleTelemetryDTO.class)
+	@PubliclyAvailable
+	public Response getScheduleTelemetry() {
+		return Response.status(Response.Status.OK).entity(stratumProxyManager.getScheduleTelemetry()).build();
+	}
+
 	private Level getLogLevel(String logLevel) throws BadParameterException {
 		Level result = null;
 		if ("FATAL".equalsIgnoreCase(logLevel)) {

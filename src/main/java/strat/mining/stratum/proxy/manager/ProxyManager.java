@@ -65,12 +65,14 @@ import strat.mining.stratum.proxy.json.MiningSubmitResponse;
 import strat.mining.stratum.proxy.json.MiningSubscribeRequest;
 import strat.mining.stratum.proxy.manager.strategy.PoolSwitchingStrategyFactory;
 import strat.mining.stratum.proxy.manager.strategy.PoolSwitchingStrategyManager;
+import strat.mining.stratum.proxy.manager.strategy.PerWorkerWeightedRoundRobinStrategyManager;
 import strat.mining.stratum.proxy.model.Share;
 import strat.mining.stratum.proxy.model.User;
 import strat.mining.stratum.proxy.pool.Pool;
 import strat.mining.stratum.proxy.rest.dto.AddPoolDTO;
 import strat.mining.stratum.proxy.rest.dto.AddressDTO;
 import strat.mining.stratum.proxy.rest.dto.ConnectionIdentifierDTO;
+import strat.mining.stratum.proxy.rest.dto.ScheduleTelemetryDTO;
 import strat.mining.stratum.proxy.rest.dto.UpdatePoolDTO;
 import strat.mining.stratum.proxy.rest.dto.UserNameDTO;
 import strat.mining.stratum.proxy.worker.StratumWorkerConnection;
@@ -949,6 +951,16 @@ public class ProxyManager {
      */
     public List<String> getBannedAddresses() {
         return stratumAuthorizationManager.getBannedAddresses();
+    }
+
+    public ScheduleTelemetryDTO getScheduleTelemetry() {
+        if (poolSwitchingStrategyManager instanceof PerWorkerWeightedRoundRobinStrategyManager) {
+            return ((PerWorkerWeightedRoundRobinStrategyManager) poolSwitchingStrategyManager).getTelemetry();
+        }
+        ScheduleTelemetryDTO telemetry = new ScheduleTelemetryDTO();
+        telemetry.setCapturedAt(Long.valueOf(System.currentTimeMillis()));
+        telemetry.setSlotDurationSeconds(Integer.valueOf(ConfigurationManager.getInstance().getPerWorkerSlotDurationSeconds()));
+        return telemetry;
     }
 
     /**
