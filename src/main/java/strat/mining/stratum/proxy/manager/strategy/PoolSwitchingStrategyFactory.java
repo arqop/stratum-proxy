@@ -35,9 +35,11 @@ public class PoolSwitchingStrategyFactory {
 			result = getPriorityFailoverStrategyManager();
 		} else if (WeightedRoundRobinStrategyManager.NAME.equalsIgnoreCase(name)) {
 			result = getWeightedRoundRobinStrategyManager();
+		} else if (PerWorkerWeightedRoundRobinStrategyManager.NAME.equalsIgnoreCase(name)) {
+			result = new PerWorkerWeightedRoundRobinStrategyManager(proxyManager);
 		} else {
 			throw new UnsupportedPoolSwitchingStrategyException("No pool switching strategy found with name " + name
-					+ ". Available strategy are: priorityFailover, weightedRoundRobin");
+					+ ". Available strategy are: priorityFailover, weightedRoundRobin, perWorkerWeightedRoundRobin");
 		}
 		return result;
 	}

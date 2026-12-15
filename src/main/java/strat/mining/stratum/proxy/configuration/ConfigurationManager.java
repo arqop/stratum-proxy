@@ -102,6 +102,8 @@ public class ConfigurationManager {
 	private String poolSwitchingStrategy = PriorityFailoverStrategyManager.NAME;
 
 	private Integer weightedRoundRobinRoundDuration = Constants.DEFAULT_WEIGHTED_ROUND_ROBIN_ROUND_DURATION;
+	private Integer perWorkerSlotDurationSeconds = 30;
+	private String defaultPerWorkerWeights = "btc:27/aur:1/joule:1/bul:1";
 
 	private boolean disableGetwork = false;
 	private boolean disableStratum = false;
@@ -220,6 +222,9 @@ public class ConfigurationManager {
 		Integer roundDurationSeconds = configuration.getWeightedRoundRobinRoundDurationSeconds();
 		weightedRoundRobinRoundDuration = roundDurationSeconds != null ? roundDurationSeconds * 1000
 				: (configuration.getWeightedRoundRobinRoundDuration() != null ? configuration.getWeightedRoundRobinRoundDuration() * 60000 : weightedRoundRobinRoundDuration);
+		perWorkerSlotDurationSeconds = configuration.getPerWorkerSlotDurationSeconds() != null ? configuration.getPerWorkerSlotDurationSeconds()
+				: perWorkerSlotDurationSeconds;
+		defaultPerWorkerWeights = configuration.getDefaultPerWorkerWeights() != null ? configuration.getDefaultPerWorkerWeights() : defaultPerWorkerWeights;
 
 		disableGetwork = configuration.isDisableGetwork() != null ? configuration.isDisableGetwork() : disableGetwork;
 		disableStratum = configuration.isDisableStratum() != null ? configuration.isDisableStratum() : disableStratum;
@@ -339,6 +344,7 @@ public class ConfigurationManager {
 				pool.setWorkerSeparator(workerNameSeparator);
 				pool.setUseWorkerPassword(useWorkerPassword);
 				pool.setPasswordAddressParameter(confPool.getPasswordAddressParameter());
+				pool.setScheduleKey(confPool.getScheduleKey());
 				pool.setWeight(poolWeight);
 				try {
 					pool.setEnabled(isEnabled);
@@ -853,6 +859,14 @@ public class ConfigurationManager {
 
 	public Integer getWeightedRoundRobinRoundDuration() {
 		return weightedRoundRobinRoundDuration;
+	}
+
+	public Integer getPerWorkerSlotDurationSeconds() {
+		return perWorkerSlotDurationSeconds;
+	}
+
+	public String getDefaultPerWorkerWeights() {
+		return defaultPerWorkerWeights;
 	}
 
 	public boolean isDisableGetwork() {

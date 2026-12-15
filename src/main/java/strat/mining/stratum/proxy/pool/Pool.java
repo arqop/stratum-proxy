@@ -99,6 +99,7 @@ public class Pool {
 
     private String workerSeparator;
     private String passwordAddressParameter;
+    private String scheduleKey;
 
     // Contains all available tails in Hexa format.
     private Deque<String> tails;
@@ -677,6 +678,12 @@ public class Pool {
         }
     }
 
+    public synchronized void reserveTail(String tail) throws TooManyWorkersException {
+        if (tail == null || !tails.remove(tail)) {
+            throw new TooManyWorkersException("Extranonce tail " + tail + " is not available on pool " + getName());
+        }
+    }
+
     /**
      * Release the given tail.
      * 
@@ -1094,6 +1101,14 @@ public class Pool {
 
     public void setPasswordAddressParameter(String passwordAddressParameter) {
         this.passwordAddressParameter = passwordAddressParameter == null ? null : passwordAddressParameter.trim();
+    }
+
+    public String getScheduleKey() {
+        return scheduleKey;
+    }
+
+    public void setScheduleKey(String scheduleKey) {
+        this.scheduleKey = scheduleKey == null ? null : scheduleKey.trim().toLowerCase();
     }
 
     private String getUpstreamWorkerName(String workerName, String workerPassword) {

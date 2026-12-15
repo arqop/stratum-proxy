@@ -254,6 +254,7 @@ public class ProxyManager {
      * @param request
      */
     public void onAuthorizeRequest(WorkerConnection connection, MiningAuthorizeRequest request) throws AuthorizationException {
+        poolSwitchingStrategyManager.validateWorkerAuthorization(connection, request);
         // Check that the worker is authorized on this proxy
         stratumAuthorizationManager.checkAuthorization(connection, request);
 
@@ -278,6 +279,10 @@ public class ProxyManager {
             users.put(request.getUsername(), user);
         }
         user.addConnection(connection);
+    }
+
+    public void onWorkerAuthorized(WorkerConnection connection, MiningAuthorizeRequest request) {
+        poolSwitchingStrategyManager.onWorkerAuthorized(connection, request);
     }
 
     /**
@@ -446,6 +451,7 @@ public class ProxyManager {
      * @param cause
      */
     public void onWorkerDisconnection(final WorkerConnection workerConnection, final Throwable cause) {
+        poolSwitchingStrategyManager.onWorkerDisconnection(workerConnection);
         Set<WorkerConnection> connections = getPoolWorkerConnections(workerConnection.getPool());
         if (connections != null) {
             connections.remove(workerConnection);
@@ -487,43 +493,33 @@ public class ProxyManager {
      */
     public void switchPoolForConnection(WorkerConnection connection, Pool newPool) throws TooManyWorkersException,
             ChangeExtranonceNotSupportedException {
-        // If the old pool is the same as the new pool, do nothing.
-        if (!newPool.equals(connection.getPool())) {
-            // Remove the connection from the old pool connection list.
-            Set<WorkerConnection> oldPoolConnections = getPoolWorkerConnections(connection.getPool());
-            if (oldPoolConnections != null) {
-                oldPoolConnections.remove(connection);
-            }
+        if (newPool.equals(connection.getPool())) {
+            return;
+        }
 
-            // Then rebind the connection to this pool. An exception is thrown
-            // if the rebind fails since the connection does not support the
-            // extranonce change.
-            connection.rebindToPool(newPool);
-
-            // And finally add the worker connection to the pool's worker
-            // connections
-            Set<WorkerConnection> newPoolConnections = getPoolWorkerConnections(newPool);
-            newPoolConnections.add(connection);
-
-            // Ask to the pool to authorize the worker
-            // Create a fake authorization request since when a connection is
-            // rebound, the miner does not send auhtorization request (since it
-            // has already done it). But it may be the first time this
-            // connection is bound to this pool, so the username on this
-            // connection is not yet authorized on the pool.
-            for (Entry<String, String> entry : connection.getAuthorizedWorkers().entrySet()) {
-                MiningAuthorizeRequest fakeRequest = new MiningAuthorizeRequest();
-                fakeRequest.setUsername(entry.getKey());
-                fakeRequest.setPassword(entry.getValue());
-                try {
-                    onAuthorizeRequest(connection, fakeRequest);
-                } catch (AuthorizationException e) {
-                    LOGGER.error("Authorization of user {} failed on pool {} when rebinding connection {}. Closing the connection. Cause: {}",
-                            entry.getKey(), newPool.getName(), connection.getConnectionName(), e.getMessage());
-                    connection.close();
-                }
+        // Authorize this worker on the destination before sending it work from
+        // that pool. Some miners can submit immediately after a job arrives.
+        for (Entry<String, String> entry : connection.getAuthorizedWorkers().entrySet()) {
+            MiningAuthorizeRequest fakeRequest = new MiningAuthorizeRequest();
+            fakeRequest.setUsername(entry.getKey());
+            fakeRequest.setPassword(entry.getValue());
+            try {
+                newPool.authorizeWorker(fakeRequest);
+            } catch (AuthorizationException e) {
+                LOGGER.error("Authorization of user {} failed on pool {} when rebinding connection {}. Closing the connection. Cause: {}",
+                        entry.getKey(), newPool.getName(), connection.getConnectionName(), e.getMessage());
+                connection.close();
+                return;
             }
         }
+
+        Set<WorkerConnection> oldPoolConnections = getPoolWorkerConnections(connection.getPool());
+        if (oldPoolConnections != null) {
+            oldPoolConnections.remove(connection);
+        }
+        connection.rebindToPool(newPool);
+        Set<WorkerConnection> newPoolConnections = getPoolWorkerConnections(newPool);
+        newPoolConnections.add(connection);
     }
 
     /**

@@ -20,7 +20,9 @@ package strat.mining.stratum.proxy.manager.strategy;
 
 import java.util.Map;
 
+import strat.mining.stratum.proxy.exception.AuthorizationException;
 import strat.mining.stratum.proxy.exception.NoPoolAvailableException;
+import strat.mining.stratum.proxy.json.MiningAuthorizeRequest;
 import strat.mining.stratum.proxy.pool.Pool;
 import strat.mining.stratum.proxy.worker.WorkerConnection;
 
@@ -88,6 +90,12 @@ public interface PoolSwitchingStrategyManager {
 	 * @throws NoPoolAvailableException
 	 */
 	public Pool getPoolForConnection(WorkerConnection connection) throws NoPoolAvailableException;
+
+	public void validateWorkerAuthorization(WorkerConnection connection, MiningAuthorizeRequest request) throws AuthorizationException;
+
+	public void onWorkerAuthorized(WorkerConnection connection, MiningAuthorizeRequest request);
+
+	public void onWorkerDisconnection(WorkerConnection connection);
 
 	/**
 	 * Return the parameters used to configure this strategy manager.

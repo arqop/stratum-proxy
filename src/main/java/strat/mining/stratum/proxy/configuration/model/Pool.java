@@ -31,6 +31,7 @@ public class Pool {
 	private Boolean appendWorkerNames;
 	private String workerNameSeparator;
 	private String passwordAddressParameter;
+	private String scheduleKey;
 	private Boolean useWorkerPassword;
 	private Integer weight;
 
@@ -98,6 +99,14 @@ public class Pool {
 
 	public void setPasswordAddressParameter(String passwordAddressParameter) {
 		this.passwordAddressParameter = passwordAddressParameter;
+	}
+
+	public String getScheduleKey() {
+		return scheduleKey;
+	}
+
+	public void setScheduleKey(String scheduleKey) {
+		this.scheduleKey = scheduleKey;
 	}
 
 	public Boolean getUseWorkerPassword() {

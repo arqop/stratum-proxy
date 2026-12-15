@@ -139,6 +139,18 @@ public abstract class MonoCurrentPoolStrategyManager implements PoolSwitchingStr
 	protected abstract void computeCurrentPool() throws NoPoolAvailableException;
 
 	@Override
+	public void validateWorkerAuthorization(WorkerConnection connection, strat.mining.stratum.proxy.json.MiningAuthorizeRequest request) throws strat.mining.stratum.proxy.exception.AuthorizationException {
+	}
+
+	@Override
+	public void onWorkerAuthorized(WorkerConnection connection, strat.mining.stratum.proxy.json.MiningAuthorizeRequest request) {
+	}
+
+	@Override
+	public void onWorkerDisconnection(WorkerConnection connection) {
+	}
+
+	@Override
 	public Pool getPoolForConnection(WorkerConnection connection) throws NoPoolAvailableException {
 		if (currentPool == null) {
 			computeCurrentPool();

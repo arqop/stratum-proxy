@@ -1,3 +1,33 @@
+# ARQOP Stratum Proxy
+
+ARQOP's maintained Stratum proxy fork. It preserves the upstream Stratehm project and license while adding the routing, payout-selector, and operational fixes used by ARQOP.
+
+## Per-worker weighted mining
+
+A worker may select its own time-sliced route weights in the Stratum password:
+
+    weights=btc:27/aur:1/joule:1/bul:1
+
+Each slot lasts 30 seconds by default. The default profile is 90% Bitcoin and 10% split evenly between the configured standalone pools. A worker may override it, for example:
+
+    weights=btc:9/aur:1
+
+Pool keys are configured as each pool's scheduleKey. Omitted keys receive zero weight. Weights must be non-negative integers totaling 1-100. Existing password selectors for per-coin payout addresses remain usable alongside weights, separated by commas or semicolons:
+
+    aur=<aurora-address>,joule=<joule-address>,weights=btc:9/aur:1
+
+A route without its matching payout selector uses that route's configured pool wallet. Bitcoin AuxPoW children are earned through the Bitcoin route; they do not get separate Stratum routes.
+
+Route changes retain a stable downstream extranonce and clear the previous job. A destination pool must support the same downstream extranonce2 size. Workers are disconnected if that invariant stops holding, rather than mining with invalid shares.
+
+Docker images are built by GitHub Actions and published to ghcr.io/arqop/stratum-proxy. The image includes the Maven-built proxy distribution. Runtime configuration is mounted at /etc/stratum-proxy/stratum-proxy.conf.
+
+## Upstream
+
+Based on Stratehm/stratum-proxy at https://github.com/Stratehm/stratum-proxy, Copyright (C) 2014-2015 Stratehm. Licensed under GPL-3.0-or-later; see LICENCE.
+
+---
+
 #Packaging (Not mandatory)
 
 You can directly use a release (https://github.com/Stratehm/stratum-proxy/releases) and go to the Installation and Usage section.

@@ -83,6 +83,7 @@ public class StratumWorkerConnection extends StratumConnection implements Worker
     // connection.
     private String extranonce1Tail;
     private Integer extranonce2Size;
+    private List<Pool> reservedExtranoncePools = new ArrayList<Pool>();
 
     private Map<String, String> authorizedWorkers;
 
@@ -161,8 +162,8 @@ public class StratumWorkerConnection extends StratumConnection implements Worker
         try {
             // Throws an exception if the worker is not authorized
             manager.onAuthorizeRequest(this, request);
-            response.setIsAuthorized(true);
             authorizedWorkers.put(request.getUsername(), request.getPassword());
+            response.setIsAuthorized(true);
         } catch (AuthorizationException e) {
             response.setIsAuthorized(false);
             JsonRpcError error = new JsonRpcError();
@@ -173,6 +174,9 @@ public class StratumWorkerConnection extends StratumConnection implements Worker
         }
 
         sendResponse(response);
+        if (Boolean.TRUE.equals(response.getIsAuthorized())) {
+            manager.onWorkerAuthorized(this, request);
+        }
     }
 
     @Override
@@ -195,6 +199,21 @@ public class StratumWorkerConnection extends StratumConnection implements Worker
         if (error == null) {
             try {
                 extranonce1Tail = pool.getFreeTail();
+                reservedExtranoncePools.add(pool);
+                try {
+                    for (Pool candidate : manager.getPools()) {
+                        if (!candidate.equals(pool)) {
+                            candidate.reserveTail(extranonce1Tail);
+                            reservedExtranoncePools.add(candidate);
+                        }
+                    }
+                } catch (TooManyWorkersException reservationError) {
+                    for (Pool reservedPool : reservedExtranoncePools) {
+                        reservedPool.releaseTail(extranonce1Tail);
+                    }
+                    reservedExtranoncePools.clear();
+                    throw reservationError;
+                }
                 extranonce2Size = pool.getWorkerExtranonce2Size();
             } catch (TooManyWorkersException e) {
                 LOGGER.error("Too many connections on pool {} for the connection {}. Sending error and close the connection.", pool.getName(),
@@ -211,7 +230,7 @@ public class StratumWorkerConnection extends StratumConnection implements Worker
         if (error != null) {
             response.setErrorRpc(error);
         } else {
-            response.setExtranonce1(pool.getExtranonce1() + extranonce1Tail);
+            response.setExtranonce1(extranonce1Tail);
             response.setExtranonce2Size(extranonce2Size);
             response.setSubscriptionDetails(getSubscibtionDetails());
             isActiveSince = new Date();
@@ -328,20 +347,11 @@ public class StratumWorkerConnection extends StratumConnection implements Worker
      * on the fly.
      */
     public void onPoolExtranonceChange() throws ChangeExtranonceNotSupportedException {
-        if (isSetExtranonceNotificationSupported) {
-            extranonce2Size = pool.getWorkerExtranonce2Size();
-            MiningSetExtranonceNotification extranonceNotif = new MiningSetExtranonceNotification();
-            extranonceNotif.setExtranonce1(pool.getExtranonce1() + extranonce1Tail);
-            extranonceNotif.setExtranonce2Size(extranonce2Size);
-            sendNotification(extranonceNotif);
-
-            if (logRealShareDifficulty) {
-                updateBlockExtranonce();
-            }
-        } else {
-            // If the extranonce change is not supported by the worker, then
-            // throw an exception
-            throw new ChangeExtranonceNotSupportedException("Change extranonce not supported.");
+        // Keep a stable downstream extranonce and carry upstream changes in
+        // coinbase1. A changed extranonce2 size cannot be represented without
+        // changing the miner's subscription.
+        if (pool == null || !pool.getWorkerExtranonce2Size().equals(extranonce2Size)) {
+            throw new ChangeExtranonceNotSupportedException("Upstream extranonce2 size changed.");
         }
     }
 
@@ -405,7 +415,7 @@ public class StratumWorkerConnection extends StratumConnection implements Worker
         // Send the setExtranonce notif
         if (isSetExtranonceNotificationSupported) {
             MiningSetExtranonceNotification extranonceNotif = new MiningSetExtranonceNotification();
-            extranonceNotif.setExtranonce1(pool.getExtranonce1() + extranonce1Tail);
+            extranonceNotif.setExtranonce1(extranonce1Tail);
             extranonceNotif.setExtranonce2Size(extranonce2Size);
             sendNotification(extranonceNotif);
             updateBlockExtranonce();
@@ -424,7 +434,7 @@ public class StratumWorkerConnection extends StratumConnection implements Worker
         // Then send the first job if available.
         MiningNotifyNotification notify = pool.getCurrentStratumJob();
         if (notify != null) {
-            sendNotification(notify);
+            forwardPoolNotify(notify, true);
             LOGGER.debug("Initial job sent to {}.", getConnectionName());
         }
 
@@ -447,32 +457,25 @@ public class StratumWorkerConnection extends StratumConnection implements Worker
      * @throws ChangeExtranonceNotSupportedException
      */
     public void rebindToPool(Pool newPool) throws TooManyWorkersException, ChangeExtranonceNotSupportedException {
-        if (isSetExtranonceNotificationSupported) {
-            LOGGER.info("Rebind connection {} from pool {} to pool {} with setExtranonce notification.", getConnectionName(), pool.getName(),
-                    newPool.getName());
-            // Release the old extranonce
-            pool.releaseTail(extranonce1Tail);
-
-            // Then retrieve a free tail from the new pool.
-            extranonce1Tail = newPool.getFreeTail();
-            extranonce2Size = newPool.getWorkerExtranonce2Size();
-            pool = newPool;
-
-            // Finally, send all notifications to the worker
-            sendInitialNotifications();
-
-        } else {
-            // If set extranonce not supported, throw an exception
-            throw new ChangeExtranonceNotSupportedException("Change extranonce not supported.");
+        if (!newPool.isReady()) {
+            throw new TooManyWorkersException("Cannot switch worker to a pool that is not ready: " + newPool.getName());
         }
+        if (newPool.getWorkerExtranonce2Size() == null || !newPool.getWorkerExtranonce2Size().equals(extranonce2Size)) {
+            throw new ChangeExtranonceNotSupportedException("Pool " + newPool.getName() + " uses a different extranonce2 size.");
+        }
+        LOGGER.info("Rebind connection {} from pool {} to pool {} with stable downstream extranonce.", getConnectionName(), pool.getName(),
+                newPool.getName());
+        pool = newPool;
+        sendInitialNotifications();
     }
 
     @Override
     public void close() {
         super.close();
-        if (pool != null) {
-            pool.releaseTail(extranonce1Tail);
+        for (Pool reservedPool : reservedExtranoncePools) {
+            reservedPool.releaseTail(extranonce1Tail);
         }
+        reservedExtranoncePools.clear();
     }
 
     @Override
@@ -523,10 +526,25 @@ public class StratumWorkerConnection extends StratumConnection implements Worker
 
     @Override
     public void onPoolNotify(MiningNotifyNotification notification) {
+        forwardPoolNotify(notification, false);
+    }
+
+    private void forwardPoolNotify(MiningNotifyNotification notification, boolean forceCleanJobs) {
+        MiningNotifyNotification clientNotification = new MiningNotifyNotification();
+        clientNotification.setJsonrpc(notification.getJsonrpc());
+        clientNotification.setJobId(notification.getJobId());
+        clientNotification.setPreviousHash(notification.getPreviousHash());
+        clientNotification.setCoinbase1(notification.getCoinbase1() + pool.getExtranonce1());
+        clientNotification.setCoinbase2(notification.getCoinbase2());
+        clientNotification.setMerkleBranches(notification.getMerkleBranches());
+        clientNotification.setBitcoinVersion(notification.getBitcoinVersion());
+        clientNotification.setNetworkDifficultyBits(notification.getNetworkDifficultyBits());
+        clientNotification.setCurrentNTime(notification.getCurrentNTime());
+        clientNotification.setCleanJobs(forceCleanJobs || Boolean.TRUE.equals(notification.getCleanJobs()));
         if (logRealShareDifficulty || validateShare) {
-            updateBlockHeader(notification);
+            updateBlockHeader(clientNotification);
         }
-        sendNotification(notification);
+        sendNotification(clientNotification);
     }
 
     @Override
@@ -548,7 +566,7 @@ public class StratumWorkerConnection extends StratumConnection implements Worker
         if (pool != null) {
             currentHeader = new GetworkJobTemplate(notification.getJobId(), notification.getBitcoinVersion(), notification.getPreviousHash(),
                     notification.getCurrentNTime(), notification.getNetworkDifficultyBits(), notification.getMerkleBranches(),
-                    notification.getCoinbase1(), notification.getCoinbase2(), getPool().getExtranonce1() + extranonce1Tail);
+                    notification.getCoinbase1(), notification.getCoinbase2(), extranonce1Tail);
             currentHeader.setDifficulty(pool.getDifficulty(), ConfigurationManager.getInstance().isScrypt());
         }
     }
@@ -567,7 +585,7 @@ public class StratumWorkerConnection extends StratumConnection implements Worker
      */
     private void updateBlockExtranonce() {
         if (currentHeader != null) {
-            currentHeader.setExtranonce1(getPool().getExtranonce1() + extranonce1Tail);
+            currentHeader.setExtranonce1(extranonce1Tail);
         }
     }
 
